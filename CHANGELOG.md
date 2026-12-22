@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.3a8](https://github.com/LeMetadatarr/radiosoma/tree/0.0.3a8) (2026-12-22)
+
+[Full Changelog](https://github.com/LeMetadatarr/radiosoma/compare/0.0.3a7...0.0.3a8)
+
+**Merged pull requests:**
+
+- ci: run the release-label workflow on pull\_request [\#23](https://github.com/LeMetadatarr/radiosoma/pull/23) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.0.3a7](https://github.com/LeMetadatarr/radiosoma/tree/0.0.3a7) (2026-09-01)
 
 [Full Changelog](https://github.com/LeMetadatarr/radiosoma/compare/0.0.3a6...0.0.3a7)
