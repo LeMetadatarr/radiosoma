@@ -1,6 +1,7 @@
 """Pluggable HTTP transport for radiosoma.
 
-By default uses :class:`requests.Session`. If the environment variable
+By default uses ``unblock_requests.CloudflareSession`` when that package is
+installed, else :class:`requests.Session`. If the environment variable
 ``RADIOSOMA_TRANSPORT`` is set to ``curl_cffi`` and the ``curl_cffi``
 package is importable, a ``curl_cffi`` session impersonating a recent
 Chrome browser is returned instead.
@@ -17,7 +18,8 @@ def default_session():
     """Return a requests-compatible session.
 
     Honours ``RADIOSOMA_TRANSPORT=curl_cffi`` when ``curl_cffi`` is
-    available; otherwise falls back to ``requests.Session``.
+    available; otherwise ``CloudflareSession`` when installed, else
+    ``requests.Session``.
     """
     if os.environ.get("RADIOSOMA_TRANSPORT") == "curl_cffi":
         try:
@@ -27,7 +29,7 @@ def default_session():
             pass
     try:
         from unblock_requests import CloudflareSession
-        return CloudflareSession(env_prefix="RADIOSOMA", wayback_fallback=True)
-    except Exception:
+    except ImportError:
         import requests
         return requests.Session()
+    return CloudflareSession(env_prefix="RADIOSOMA", wayback_fallback=True)
