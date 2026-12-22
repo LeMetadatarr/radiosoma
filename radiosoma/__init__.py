@@ -35,6 +35,26 @@ def _xml2dict(xml_string):
         return {}
 
 
+#: Seconds for a request, unless the call or the session sets its own.
+TIMEOUT = 30.0
+
+
+class SomaFmError(RuntimeError):
+    """The server gave a page that is not the expected feed."""
+
+
+def _feed(session, url: str, root: str, item: str, timeout: Optional[float]) -> list:
+    """The *item* entries of the XML feed at *url*."""
+    if timeout is None:
+        timeout = getattr(session, "timeout", None) or TIMEOUT
+    resp = session.get(url, timeout=timeout)
+    resp.raise_for_status()
+    data = _xml2dict(resp.text)
+    if root not in data or (data[root] and item not in data[root]):
+        raise SomaFmError(f"{url} is not a {root} feed: {resp.text[:80]!r}")
+    return _as_list((data[root] or {}).get(item))
+
+
 def _as_list(value):
     """Normalise a field that can be a single dict or a list of dicts."""
     if value is None:
@@ -224,28 +244,23 @@ class SomaFmStation:
         return self.title + ":" + str(self)
 
 
-def get_stations(session=None) -> Iterable[SomaFmStation]:
+def get_stations(session=None, timeout: Optional[float] = None) -> Iterable[SomaFmStation]:
+    """Yield the channels of SOMA FM.
+
+    An HTTP error status raises :class:`requests.HTTPError` and another page
+    than the channel feed raises :class:`SomaFmError`.
+    """
     sess = session if session is not None else default_session()
-    xml = sess.get("https://api.somafm.com/channels.xml").text
-    data = _xml2dict(xml)
-    channels = (data.get("channels") or {}).get("channel", []) or []
-    if isinstance(channels, dict):
-        channels = [channels]
-    for channel in channels:
+    for channel in _feed(sess, "https://api.somafm.com/channels.xml", "channels", "channel", timeout):
         yield SomaFmStation(channel, session=sess)
 
 
-def get_recent_tracks(channel_id, session=None):
+def get_recent_tracks(channel_id, session=None, timeout: Optional[float] = None):
     """Fetch the recent-tracks feed for a SOMA FM channel.
 
     Returns a list of dicts (most recent first) with keys
-    ``title``, ``artist``, ``album``, ``albumart``, ``date``.
+    ``title``, ``artist``, ``album``, ``albumart``, ``date``. Errors raise as
+    in :func:`get_stations`.
     """
     sess = session if session is not None else default_session()
-    url = f"https://somafm.com/songs/{channel_id}.xml"
-    xml = sess.get(url).text
-    data = _xml2dict(xml)
-    songs = (data.get("songs") or {}).get("song", []) or []
-    if isinstance(songs, dict):
-        songs = [songs]
-    return songs
+    return _feed(sess, f"https://somafm.com/songs/{channel_id}.xml", "songs", "song", timeout)

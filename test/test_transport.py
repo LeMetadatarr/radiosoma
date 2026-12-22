@@ -39,7 +39,7 @@ def _fake_session(text):
 def test_get_stations_uses_injected_session():
     sess = _fake_session(_CHANNELS_XML)
     stations = list(radiosoma.get_stations(session=sess))
-    sess.get.assert_called_once_with("https://api.somafm.com/channels.xml")
+    sess.get.assert_called_once_with("https://api.somafm.com/channels.xml", timeout=30)
     assert len(stations) == 1
     assert stations[0].station_id == "groovesalad"
     # station inherits the injected session
@@ -49,7 +49,7 @@ def test_get_stations_uses_injected_session():
 def test_get_recent_tracks_uses_injected_session():
     sess = _fake_session(_SONGS_XML)
     songs = radiosoma.get_recent_tracks("groovesalad", session=sess)
-    sess.get.assert_called_once_with("https://somafm.com/songs/groovesalad.xml")
+    sess.get.assert_called_once_with("https://somafm.com/songs/groovesalad.xml", timeout=30)
     assert len(songs) == 1
 
 
