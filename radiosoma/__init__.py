@@ -58,7 +58,10 @@ def _feed(session, url: str, root: str, item: str, timeout: Optional[float]) -> 
     resp = session.get(url) if timeout is None else session.get(url, timeout=timeout)
     resp.raise_for_status()
     data = _xml2dict(resp.text)
-    if root not in data or (data[root] and item not in data[root]):
+    # an empty feed can have attributes on its root; other elements or text in
+    # place of the entries make it another page
+    page = ET.XML(resp.text) if root in data else None
+    if page is None or (page.find(item) is None and (len(page) or (page.text or "").strip())):
         raise SomaFmError(f"{url} is not a {root} feed: {resp.text[:80]!r}")
     return _as_list((data[root] or {}).get(item))
 

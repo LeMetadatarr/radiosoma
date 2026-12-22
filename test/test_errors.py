@@ -30,16 +30,23 @@ def test_an_http_error_raises(call, status):
 
 
 @pytest.mark.parametrize("body", ["<html><body>down</body></html>", "<not xml", "",
-                                  "<channels><station/></channels>"], ids=["html", "cut", "blank", "layout"])
+                                  "<channels><station/></channels>", '<songs id="x"><track/></songs>',
+                                  '<songs id="x">down</songs>'],
+                         ids=["html", "cut", "blank", "layout", "layout with attribute", "text"])
 @pytest.mark.parametrize("call", CALLS)
 def test_another_page_raises(call, body):
     with pytest.raises(SomaFmError):
         CALLS[call](session=Session(body))
 
 
+# the root that the site sends, with its attribute
+REAL_ROOT = {"stations": '<channels id="all">\n</channels>', "tracks": '<songs id="groovesalad">\n</songs>'}
+
+
+@pytest.mark.parametrize("feeds", [EMPTY, REAL_ROOT], ids=["bare", "attribute"])
 @pytest.mark.parametrize("call", CALLS)
-def test_an_empty_feed_is_an_empty_list(call):
-    assert CALLS[call](session=Session(EMPTY[call])) == []
+def test_an_empty_feed_is_an_empty_list(call, feeds):
+    assert CALLS[call](session=Session(feeds[call])) == []
 
 
 @pytest.mark.parametrize("call", CALLS)
