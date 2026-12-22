@@ -33,14 +33,14 @@ def _fake_session(text):
     resp = MagicMock()
     resp.text = text
     sess.get.return_value = resp
-    sess.timeout = None
+    sess.timeout = None  # a MagicMock would give a mock here
     return sess
 
 
 def test_get_stations_uses_injected_session():
     sess = _fake_session(_CHANNELS_XML)
     stations = list(radiosoma.get_stations(session=sess))
-    sess.get.assert_called_once_with("https://api.somafm.com/channels.xml", timeout=30)
+    sess.get.assert_called_once_with("https://api.somafm.com/channels.xml")
     assert len(stations) == 1
     assert stations[0].station_id == "groovesalad"
     # station inherits the injected session
@@ -50,7 +50,7 @@ def test_get_stations_uses_injected_session():
 def test_get_recent_tracks_uses_injected_session():
     sess = _fake_session(_SONGS_XML)
     songs = radiosoma.get_recent_tracks("groovesalad", session=sess)
-    sess.get.assert_called_once_with("https://somafm.com/songs/groovesalad.xml", timeout=30)
+    sess.get.assert_called_once_with("https://somafm.com/songs/groovesalad.xml")
     assert len(songs) == 1
 
 

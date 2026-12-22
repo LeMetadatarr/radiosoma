@@ -2,6 +2,8 @@ from collections import defaultdict
 from typing import Iterable, List, Optional
 from xml.etree import cElementTree as ET
 
+import requests
+
 from radiosoma.transport import default_session
 
 
@@ -46,8 +48,14 @@ class SomaFmError(RuntimeError):
 def _feed(session, url: str, root: str, item: str, timeout: Optional[float]) -> list:
     """The *item* entries of the XML feed at *url*."""
     if timeout is None:
-        timeout = getattr(session, "timeout", None) or TIMEOUT
-    resp = session.get(url, timeout=timeout)
+        timeout = getattr(session, "timeout", None)
+    # a session with its own request() can set a timeout there; an argument
+    # from here would override it
+    plain = (getattr(type(session), "request", None) is requests.Session.request
+             and "request" not in vars(session))
+    if timeout is None and plain:
+        timeout = TIMEOUT
+    resp = session.get(url) if timeout is None else session.get(url, timeout=timeout)
     resp.raise_for_status()
     data = _xml2dict(resp.text)
     if root not in data or (data[root] and item not in data[root]):

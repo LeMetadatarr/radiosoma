@@ -6,12 +6,13 @@ import radiosoma
 from radiosoma import SomaFmError, get_recent_tracks, get_stations
 
 
-class Session:
+class Session(requests.Session):
     def __init__(self, body, status=200):
+        super().__init__()
         self.body, self.status, self.timeouts = body, status, []
 
-    def get(self, url, timeout=None):
-        self.timeouts.append(timeout)
+    def send(self, request, **kwargs):
+        self.timeouts.append(kwargs.get("timeout"))
         resp = requests.Response()
         resp.status_code, resp._content, resp.encoding = self.status, self.body.encode(), "utf-8"
         return resp
@@ -51,3 +52,15 @@ def test_the_timeout(call, monkeypatch):
     CALLS[call](session=session)
     CALLS[call](session=session, timeout=2)
     assert session.timeouts == [30, 5, 7, 2]
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_timeout_set_in_the_request_of_the_session_stands(call):
+    class Own(Session):
+        def request(self, *args, **kwargs):
+            kwargs.setdefault("timeout", 20)
+            return super().request(*args, **kwargs)
+
+    session = Own(EMPTY[call])
+    CALLS[call](session=session)
+    assert session.timeouts == [20]
