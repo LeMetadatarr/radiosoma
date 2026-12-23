@@ -70,7 +70,11 @@ def also(kind: type, error: type) -> type:
         return also(kind, error.__dict__["_joined"])
 
     def reduce(self):
-        return _restore, (kind, error, self.args), self.__dict__
+        state = dict(self.__dict__)
+        for name in ("errno", "strerror"):  # not in __dict__
+            if getattr(self, name, None) is not None:
+                state[name] = getattr(self, name)
+        return _restore, (kind, error, self.args), state
 
     try:
         return type(kind.__name__, (kind, error), {"__reduce__": reduce, "_joined": error})
@@ -96,7 +100,7 @@ def refused(url: str, response, exc: OSError, retry_after: Optional[float],
             item: bool) -> SomaFmError:
     """The error for an HTTP error status. A 404 for *item* says that the
     item does not exist."""
-    status = response.status_code
+    status = getattr(response, "status_code", None)
     # curl_cffi: 0 for no reply, 200 for a reply that was cut
     if isinstance(status, int) and status < 400:
         return request_failed(url, exc)
@@ -104,7 +108,7 @@ def refused(url: str, response, exc: OSError, retry_after: Optional[float],
     if status == 404 and item:
         error = also(NotFound, type(exc))(message, response=response)
     else:
-        denied = status in (401, 403) and "html" not in (response.headers or {}).get("Content-Type", "")
+        denied = status in (401, 403) and "html" not in (getattr(response, "headers", None) or {}).get("Content-Type", "")
         error = also(AccessDenied if denied else Unavailable, type(exc))(
             message, status=status, response=response, retry_after=retry_after)
     if hasattr(exc, "code"):  # curl_cffi
