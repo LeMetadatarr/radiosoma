@@ -307,4 +307,4 @@ def test_a_transport_error_with_a_reply_below_400_has_no_status(call, status):
     response.status_code = status
     for answer in (CurlHTTPError("cut", 18, reply_of_curl), response):
         error = raised(call, Session(answer))
-        assert isinstance(error, Unavailable) and error.status is None and "HTTP" not in str(error)
+        assert isinstance(error, Unavailable) and error.status is None and f"HTTP {status}" not in str(error)

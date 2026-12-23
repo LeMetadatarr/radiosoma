@@ -47,7 +47,7 @@ B - Two None
 | Property | Value |
 | :--- | :--- |
 | `station_id` | Short id, for example `groovesalad` |
-| `title` | Name. The id when the name is empty. |
+| `title` | Name. The id when the name is empty, or `None` when both are. |
 | `description` | Text |
 | `genre` | Text as SomaFM sends it, for example `ambient\|electronic` |
 | `image` | URL of the largest image in the record, or `None` |
@@ -93,11 +93,11 @@ An empty result means that the feed has no entry. It is not an error.
 | Case | Result |
 | :--- | :--- |
 | Unknown channel (404) | `radiosoma.NotFound` |
-| Any other HTTP status of 400 or higher | `radiosoma.Unavailable`, or `AccessDenied` for 401 and 403 |
+| Any other HTTP status of 400 or higher | `radiosoma.Unavailable`, or `AccessDenied` for a 401 or 403 that is not a web page |
 | A page that is not the feed, also with status 200 | `radiosoma.UnreadableReply` |
 | Network failure or time limit | `radiosoma.Unavailable` |
 
-Each of them is a `radiosoma.SomaFmError`, and also the `requests` error of the case. [Errors](errors.md) lists the classes, their attributes and the behaviour by version.
+Each of them is a `radiosoma.SomaFmError`. `NotFound`, `Unavailable` and `AccessDenied` are also the error of the transport (`requests` or `curl_cffi`). [Errors](errors.md) lists the classes, their attributes and the behaviour by version.
 
 After a 429 with a `Retry-After` of 60 seconds or less, the call waits and asks again, three attempts in total.
 

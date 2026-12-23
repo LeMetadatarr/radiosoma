@@ -13,7 +13,7 @@ An empty result means that SomaFM answered and the feed has no entry. A failure 
 
 | Class | When | Attributes | Also caught as |
 | :--- | :--- | :--- | :--- |
-| `NotFound` | 404 for a track feed: the channel does not exist | `status`, `retry_after`, `response` | `requests.HTTPError` |
+| `NotFound` | 404 for a track feed, also with a web page: the channel does not exist | `status`, `retry_after`, `response` | `requests.HTTPError` |
 | `Unavailable` | Time limit, connection, 429, 5xx, a block page, any other error status | `status`, `retry_after`, `response` | The class of the transport |
 | `AccessDenied` | 401 or 403 that is not a web page. Subclass of `Unavailable` | As `Unavailable` | `requests.HTTPError` |
 | `UnreadableReply` | A page that is not the feed, or a feed without one readable entry | `status`, `response` | `RuntimeError` |

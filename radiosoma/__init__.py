@@ -11,8 +11,8 @@ from radiosoma.errors import (AccessDenied, NotFound, SomaFmError, Unavailable, 
                               refused, request_failed)
 from radiosoma.transport import default_session
 
-__all__ = ["AccessDenied", "NotFound", "SomaFmError", "SomaFmStation", "StreamVariant",
-           "Unavailable", "UnreadableReply", "get_recent_tracks", "get_stations"]
+__all__ = ["AccessDenied", "NotFound", "SomaFmError", "SomaFmStation", "StreamVariant", "TIMEOUT",
+           "Unavailable", "UnreadableReply", "default_session", "get_recent_tracks", "get_stations"]
 
 LOG = logging.getLogger(__name__)
 
@@ -51,14 +51,12 @@ def _retry_after(response) -> Optional[float]:
     value = response.headers.get("Retry-After")
     if value is None:
         return None
+    if value.strip().isdecimal():
+        return float(value)
     try:
-        seconds = float(value)
-        return None if seconds != seconds else max(seconds, 0.0)  # "nan"
-    except ValueError:
-        try:
-            return max(parsedate_to_datetime(value).timestamp() - time.time(), 0.0)
-        except (TypeError, ValueError, OverflowError):
-            return None
+        return max(parsedate_to_datetime(value).timestamp() - time.time(), 0.0)
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def _feed(session, url: str, root: str, item: str, timeout: Optional[float]) -> list:
@@ -88,9 +86,13 @@ def _feed(session, url: str, root: str, item: str, timeout: Optional[float]) -> 
                 # only a track feed names one channel: a missing channel list is a failure
                 raise refused(url, resp, exc, wait, item=root == "songs") from exc
             time.sleep(wait)
-    message = f"{url} is not a {root} feed: {resp.text[:80]!r}"
     try:
-        page = ET.XML(resp.text.replace('xmlns="http://www.w3.org/1999/xhtml"', ""))
+        body = resp.text
+    except OSError as exc:  # a streaming session: the body breaks while it is read
+        raise request_failed(url, exc) from exc
+    message = f"{url} is not a {root} feed: {body[:80]!r}"
+    try:
+        page = ET.XML(body.replace('xmlns="http://www.w3.org/1999/xhtml"', ""))
     except (ET.ParseError, ValueError, LookupError) as exc:
         raise UnreadableReply(message, response=resp) from exc
     # an empty feed can have attributes on its root; other elements or text in
@@ -195,7 +197,7 @@ class SomaFmStation:
 
     @property
     def title(self):
-        return self._value("title") or self._value("id") or ""
+        return self._value("title") or self._value("id")
 
     @property
     def image(self):
@@ -302,7 +304,7 @@ class SomaFmStation:
         return self.fastest_stream or ""
 
     def __repr__(self):
-        return self.title + ":" + str(self)
+        return f"{self.title or ''}:{self}"
 
 
 def get_stations(session=None, timeout: Optional[float] = None) -> Iterable[SomaFmStation]:

@@ -146,7 +146,7 @@ def _station_work(station: SomaFmStation) -> Work:
         external_ids["soma_fm_channel_id"] = str(station.station_id)
 
     return Work(
-        title=station.title,
+        title=station.title or "",
         media_type=MediaType.RADIO,
         broadcaster_country="US",   # RADIO country slot (COUNTRY_SLOT_FOR)
         language="en",

@@ -68,7 +68,10 @@ def also(kind: type, error: type) -> type:
     def reduce(self):
         return _restore, (kind, error, self.args), self.__dict__
 
-    return type(kind.__name__, (kind, error), {"__reduce__": reduce})
+    try:
+        return type(kind.__name__, (kind, error), {"__reduce__": reduce})
+    except TypeError:  # Python cannot join the two classes
+        return kind
 
 
 def request_failed(url: str, exc: OSError) -> Unavailable:
@@ -86,9 +89,16 @@ def refused(url: str, response, exc: OSError, retry_after: Optional[float],
     """The error for an HTTP error status. A 404 for *item* says that the
     item does not exist."""
     status = response.status_code
+    # curl_cffi: 0 for no reply, 200 for a reply that was cut
+    if isinstance(status, int) and status < 400:
+        return request_failed(url, exc)
     message = f"{url}: HTTP {status}"
     if status == 404 and item:
-        return also(NotFound, type(exc))(message, response=response)
-    denied = status in (401, 403) and "html" not in response.headers.get("Content-Type", "")
-    return also(AccessDenied if denied else Unavailable, type(exc))(
-        message, status=status, response=response, retry_after=retry_after)
+        error = also(NotFound, type(exc))(message, response=response)
+    else:
+        denied = status in (401, 403) and "html" not in response.headers.get("Content-Type", "")
+        error = also(AccessDenied if denied else Unavailable, type(exc))(
+            message, status=status, response=response, retry_after=retry_after)
+    if hasattr(exc, "code"):  # curl_cffi
+        error.code = exc.code
+    return error
