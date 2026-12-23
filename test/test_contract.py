@@ -308,3 +308,45 @@ def test_a_transport_error_with_a_reply_below_400_has_no_status(call, status):
     for answer in (CurlHTTPError("cut", 18, reply_of_curl), response):
         error = raised(call, Session(answer))
         assert isinstance(error, Unavailable) and error.status is None and f"HTTP {status}" not in str(error)
+
+
+def reply_of(status, headers=True):
+    response = requests.Response()
+    response.status_code = status
+    if not headers:
+        response.headers = None
+    return response
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_session_that_raises_a_package_error_gives_one_that_pickles(call):
+    first = radiosoma.errors.also(Unavailable, requests.Timeout)("inner")
+    error = raised(call, Session(first))
+    assert isinstance(error, requests.Timeout)
+    assert type(pickle.loads(pickle.dumps(error))) is type(error)
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_errno_is_kept(call):
+    error = raised(call, Session(ConnectionResetError(104, "reset")))
+    assert isinstance(error, ConnectionResetError) and error.errno == 104 and error.strerror == "reset"
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("status,kind", [(302, Unavailable), (401, AccessDenied), (500, Unavailable)])
+def test_an_error_of_get_that_carries_a_reply_keeps_it(call, status, kind):
+    reply_held = reply_of(status)
+    error = raised(call, Session(requests.HTTPError("hook", response=reply_held)))
+    assert isinstance(error, kind) and error.status == status and error.response is reply_held
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_reply_without_headers(call):
+    class Bare(requests.Response):
+        def raise_for_status(self):
+            raise requests.HTTPError("refused", response=self)
+
+    response = Bare()
+    response.status_code, response.headers = 429, None
+    error = raised(call, Session(response))
+    assert isinstance(error, Unavailable) and error.status == 429
