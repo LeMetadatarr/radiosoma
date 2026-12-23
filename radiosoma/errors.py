@@ -17,6 +17,11 @@ class SomaFmError(RuntimeError):
 class NotFound(SomaFmError, requests.HTTPError):
     """SomaFM answered that the item does not exist."""
 
+    def __init__(self, message: str, *, response=None, request=None):
+        # before Python 3.14 RuntimeError.__init__ takes no keyword
+        Exception.__init__(self, message)
+        self.response, self.request = response, request
+
 
 class Unavailable(SomaFmError, requests.RequestException):
     """No usable answer: time limit, connection, 429, 5xx or a block page."""
