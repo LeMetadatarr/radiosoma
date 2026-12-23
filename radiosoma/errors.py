@@ -65,22 +65,30 @@ def _restore(kind: type, error: type, args: tuple) -> BaseException:
 @lru_cache(maxsize=None)
 def also(kind: type, error: type) -> type:
     """*kind* as a subclass of *error* too, so ``except error`` catches it."""
+    # a class made here is not joined a second time: it could not be pickled
+    if "_joined" in error.__dict__:
+        return also(kind, error.__dict__["_joined"])
+
     def reduce(self):
         return _restore, (kind, error, self.args), self.__dict__
 
     try:
-        return type(kind.__name__, (kind, error), {"__reduce__": reduce})
+        return type(kind.__name__, (kind, error), {"__reduce__": reduce, "_joined": error})
     except TypeError:  # Python cannot join the two classes
         return kind
 
 
 def request_failed(url: str, exc: OSError) -> Unavailable:
-    """The error for a request that got no reply."""
-    error = also(Unavailable, type(exc))(f"{url}: {type(exc).__name__}",
-                                         request=getattr(exc, "request", None),
-                                        response=getattr(exc, "response", None))
-    if hasattr(exc, "code"):  # curl_cffi
-        error.code = exc.code
+    """The error for a request that got no usable reply."""
+    reply = getattr(exc, "response", None)
+    status = getattr(reply, "status_code", None)
+    # curl_cffi gives 0 for no reply and 200 for a reply that was cut
+    error = also(Unavailable, type(exc))(
+        f"{url}: {type(exc).__name__}", request=getattr(exc, "request", None), response=reply,
+        status=status if isinstance(status, int) and status >= 300 else None)
+    for name in ("errno", "strerror", "code"):
+        if getattr(exc, name, None) is not None:
+            setattr(error, name, getattr(exc, name))
     return error
 
 
@@ -96,7 +104,7 @@ def refused(url: str, response, exc: OSError, retry_after: Optional[float],
     if status == 404 and item:
         error = also(NotFound, type(exc))(message, response=response)
     else:
-        denied = status in (401, 403) and "html" not in response.headers.get("Content-Type", "")
+        denied = status in (401, 403) and "html" not in (response.headers or {}).get("Content-Type", "")
         error = also(AccessDenied if denied else Unavailable, type(exc))(
             message, status=status, response=response, retry_after=retry_after)
     if hasattr(exc, "code"):  # curl_cffi

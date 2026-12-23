@@ -48,7 +48,7 @@ TIMEOUT = 30.0
 
 def _retry_after(response) -> Optional[float]:
     """The ``Retry-After`` of *response* in seconds, given as such or as a date."""
-    value = response.headers.get("Retry-After")
+    value = (response.headers or {}).get("Retry-After")
     if value is None:
         return None
     if value.strip().isdecimal():
@@ -75,6 +75,9 @@ def _feed(session, url: str, root: str, item: str, timeout: Optional[float]) -> 
         except OSError as exc:  # the errors of requests and of curl_cffi
             if isinstance(exc, ValueError):  # a malformed URL or header
                 raise
+            reply = getattr(exc, "response", None)
+            if (getattr(reply, "status_code", None) or 0) >= 400:  # raised by a hook
+                raise refused(url, reply, exc, _retry_after(reply), item=root == "songs") from exc
             raise request_failed(url, exc) from exc
         try:
             resp.raise_for_status()
