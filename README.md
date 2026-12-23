@@ -20,7 +20,7 @@ You need Python 3.11 or later. Give `--prerelease=allow`, because a plain instal
 ```bash
 uv venv
 source .venv/bin/activate
-uv pip install --prerelease=allow "radiosoma>=0.0.4a1"
+uv pip install --prerelease=allow "radiosoma>=0.0.5a1"
 ```
 
 To install from a clone instead:

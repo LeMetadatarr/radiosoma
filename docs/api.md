@@ -11,8 +11,8 @@ see: mediavocab.md
 
 | Call | Request | Result |
 | :--- | :--- | :--- |
-| `get_stations(session=None)` | `https://api.somafm.com/channels.xml` | A generator of `SomaFmStation`. The request starts when you read the first item. |
-| `get_recent_tracks(channel_id, session=None)` | `https://somafm.com/songs/<channel_id>.xml` | A list of dicts, the newest first. An unknown channel gives `[]`. |
+| `get_stations(session=None, timeout=None)` | `https://api.somafm.com/channels.xml` | A generator of `SomaFmStation`. The request starts when you read the first item. |
+| `get_recent_tracks(channel_id, session=None, timeout=None)` | `https://somafm.com/songs/<channel_id>.xml` | A list of dicts, the newest first. A feed without songs gives `[]`. |
 
 Each track dict holds what the feed sends: `title`, `artist`, `album`, `albumart` and `date` (Unix time, as a string). An empty element gives `None`.
 
@@ -88,31 +88,46 @@ http://ice2.somafm.com/demo-128-mp3
 
 ## Errors and timeouts
 
-A network error raises a `requests` exception. An HTTP error status raises nothing: the result is empty, as if there were no data ([issue 27](https://github.com/LeMetadatarr/radiosoma/issues/27)). No request has a timeout ([issue 28](https://github.com/LeMetadatarr/radiosoma/issues/28)).
+An empty result means that the feed has no entry. It is not an error.
 
-To get an exception for an error status, and a timeout, give your own session. With it, an unknown channel raises `requests.HTTPError`. A response with status 200 that is not XML still gives an empty result.
+| Case | Result |
+| :--- | :--- |
+| HTTP status 400 or higher, such as 404 for an unknown channel | `requests.HTTPError` |
+| A page that is not the feed, also with status 200 | `radiosoma.SomaFmError`, a subclass of `RuntimeError` |
+| Network failure | `requests.ConnectionError` |
+| Time limit | `requests.Timeout` |
+
+With `RADIOSOMA_TRANSPORT=curl_cffi` and no session of your own, the status, network and time limit errors are classes of `curl_cffi.requests.exceptions`. They are not subclasses of the `requests` classes, so `except requests.HTTPError` does not catch them.
+
+`timeout` is the time limit of the request in seconds. Without it, the library uses the `timeout` attribute of the session, when it has one. A `requests.Session` without its own `request` method gets 30 seconds. A session that has its own `request` method sets its own limit, or has none.
 
 ```python
 import requests
 from radiosoma import get_stations
 
 
-class Session(requests.Session):
-    def request(self, *args, **kwargs):
-        kwargs.setdefault("timeout", 20)
-        response = super().request(*args, **kwargs)
-        response.raise_for_status()
+class Down(requests.Session):
+    def get(self, url, **kwargs):
+        response = requests.Response()
+        response.status_code = 503
         return response
 
 
-stations = get_stations(session=Session())  # no request before you read it
+try:
+    list(get_stations(session=Down()))
+except requests.HTTPError as error:
+    print(error.response.status_code)
+```
+
+```text
+503
 ```
 
 ## Sessions and proxies
 
 Each call makes a new `requests.Session` when you give none. A session that you give is used for the call, and each station keeps it in `station.session`. Set headers and proxies on it. A `requests.Session` also honours `HTTP_PROXY` and `HTTPS_PROXY`.
 
-The extra `stealth` installs `curl_cffi`. With the variable `RADIOSOMA_TRANSPORT=curl_cffi`, a call without a session uses a `curl_cffi` session that imitates Chrome. Network errors are then `curl_cffi.requests.exceptions` classes, not `requests` classes. SomaFM does not require it for these two calls.
+The extra `stealth` installs `curl_cffi`. With the variable `RADIOSOMA_TRANSPORT=curl_cffi`, a call without a session uses a `curl_cffi` session that imitates Chrome. SomaFM does not require it for these two calls.
 
 ---
 [← Prev](index.md) · [Home](index.md) · [Next →](mediavocab.md)
