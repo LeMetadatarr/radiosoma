@@ -122,10 +122,9 @@ def _epoch_to_iso(value) -> Optional[str]:
     if value is None or value == "":
         return None
     try:
-        ts = int(value)
-    except (TypeError, ValueError):
+        return datetime.fromtimestamp(int(value), tz=timezone.utc).isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
         return None
-    return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
 
 
 def _station_work(station: SomaFmStation) -> Work:
@@ -147,7 +146,7 @@ def _station_work(station: SomaFmStation) -> Work:
         external_ids["soma_fm_channel_id"] = str(station.station_id)
 
     return Work(
-        title=station.title,
+        title=station.title or "",
         media_type=MediaType.RADIO,
         broadcaster_country="US",   # RADIO country slot (COUNTRY_SLOT_FOR)
         language="en",
@@ -239,12 +238,11 @@ def song_to_work(
     (ephemeral runtime state), album art, and the channel it aired on ride in
     ``extra`` — they are not catalogue identity (axiom A3).
     """
-    title = (song.get("title") or "").strip()
+    # an element with other elements in it has no text
+    title, artist, album = (value.strip() if isinstance(value, str) else ""
+                            for value in (song.get(k) for k in ("title", "artist", "album")))
     if not title:
         return None
-
-    artist = (song.get("artist") or "").strip()
-    album = (song.get("album") or "").strip()
 
     credits: List[Credit] = []
     if artist:
