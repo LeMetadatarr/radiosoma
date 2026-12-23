@@ -10,6 +10,7 @@ import pytest
 import requests
 import yaml
 
+import radiosoma.errors
 from radiosoma import (AccessDenied, NotFound, SomaFmError, SomaFmStation, Unavailable, UnreadableReply,
                        converters, get_recent_tracks, get_stations)
 
@@ -241,3 +242,52 @@ def test_damaged_replies_give_a_result_or_an_error_of_the_package():
             pass
         except Exception as exc:
             raise AssertionError(f"reply {number} ({kind}): {exc!r}: {damaged[:300]!r}") from exc
+
+
+class CurlHTTPError(CurlError, OSError):
+    def __init__(self, msg, code=0, response=None):
+        super().__init__(msg, code)
+        self.response = response
+
+
+@pytest.mark.parametrize("status", [404, 403, 500])
+def test_a_refusal_keeps_the_code_of_curl(status):
+    class Refused(requests.Response):
+        def raise_for_status(self):
+            raise CurlHTTPError("refused", 22, self)
+
+    response = Refused()
+    response.status_code = status
+    assert raised("tracks", Session(response)).code == 22
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("cause", [requests.exceptions.ChunkedEncodingError, requests.ConnectionError, CurlTimeout])
+def test_a_body_that_breaks_is_unavailable(call, cause):
+    first = cause("cut")
+
+    class Cut(requests.Response):
+        @property
+        def text(self):
+            raise first
+
+    response = Cut()
+    response.status_code = 200
+    error = raised(call, Session(response))
+    assert isinstance(error, Unavailable) and isinstance(error, cause) and error.__cause__ is first
+
+
+def test_a_base_that_python_cannot_join_is_left_out():
+    cls = radiosoma.errors.also(Unavailable, UnicodeDecodeError)
+    assert cls is Unavailable
+
+
+def test_a_station_without_title_and_id():
+    station = SomaFmStation({})
+    assert station.title is None and repr(station) == ":"
+
+
+def test_the_star_import():
+    names = {}
+    exec("from radiosoma import *", names)
+    assert {"default_session", "TIMEOUT", "get_stations", "SomaFmError"} <= set(names)
