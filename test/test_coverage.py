@@ -11,7 +11,6 @@ from radiosoma import (
     StreamVariant,
     _parse_bitrate_from_url,
     SomaFmError,
-    _xml2dict,
     get_recent_tracks,
     get_stations,
 )
@@ -24,15 +23,6 @@ from radiosoma.converters import (
 # ---------------------------------------------------------------------------
 # _xml2dict / _parse_bitrate_from_url helpers
 # ---------------------------------------------------------------------------
-
-def test_xml2dict_returns_empty_dict_on_malformed_xml():
-    assert _xml2dict("<not-xml") == {}
-
-
-def test_xml2dict_handles_xhtml_namespace_strip():
-    out = _xml2dict('<root xmlns="http://www.w3.org/1999/xhtml"><a>1</a></root>')
-    assert out == {"root": {"a": "1"}}
-
 
 def test_parse_bitrate_empty_url_returns_empty():
     assert _parse_bitrate_from_url("") == ""

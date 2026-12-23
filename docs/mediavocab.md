@@ -54,4 +54,4 @@ One A 2023-11-14T22:13:20+00:00
 `radiosoma.converters.MODALITY` is `{PlaybackType.AUDIO}`.
 
 ---
-[← Prev](api.md) · [Home](index.md)
+[← Prev](errors.md) · [Home](index.md)

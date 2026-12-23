@@ -4,7 +4,7 @@ covers: get_stations, get_recent_tracks, SomaFmStation, StreamVariant, errors an
 source: radiosoma/__init__.py, radiosoma/transport.py
 generated: no
 verify: python ../.github/scripts/check_examples.py
-see: mediavocab.md
+see: errors.md, mediavocab.md
 -->
 
 ## Calls
@@ -92,12 +92,14 @@ An empty result means that the feed has no entry. It is not an error.
 
 | Case | Result |
 | :--- | :--- |
-| HTTP status 400 or higher, such as 404 for an unknown channel | `requests.HTTPError` |
-| A page that is not the feed, also with status 200 | `radiosoma.SomaFmError`, a subclass of `RuntimeError` |
-| Network failure | `requests.ConnectionError` |
-| Time limit | `requests.Timeout` |
+| Unknown channel (404) | `radiosoma.NotFound` |
+| Any other HTTP status of 400 or higher | `radiosoma.Unavailable`, or `AccessDenied` for 401 and 403 |
+| A page that is not the feed, also with status 200 | `radiosoma.UnreadableReply` |
+| Network failure or time limit | `radiosoma.Unavailable` |
 
-With `RADIOSOMA_TRANSPORT=curl_cffi` and no session of your own, the status, network and time limit errors are classes of `curl_cffi.requests.exceptions`. They are not subclasses of the `requests` classes, so `except requests.HTTPError` does not catch them.
+Each of them is a `radiosoma.SomaFmError`, and also the `requests` error of the case. [Errors](errors.md) lists the classes, their attributes and the behaviour by version.
+
+After a 429 with a `Retry-After` of 60 seconds or less, the call waits and asks again, three attempts in total.
 
 `timeout` is the time limit of the request in seconds. Without it, the library uses the `timeout` attribute of the session, when it has one. A `requests.Session` without its own `request` method gets 30 seconds. A session that has its own `request` method sets its own limit, or has none.
 
@@ -130,4 +132,4 @@ Each call makes a new `requests.Session` when you give none. A session that you 
 The extra `stealth` installs `curl_cffi`. With the variable `RADIOSOMA_TRANSPORT=curl_cffi`, a call without a session uses a `curl_cffi` session that imitates Chrome. SomaFM does not require it for these two calls.
 
 ---
-[← Prev](index.md) · [Home](index.md) · [Next →](mediavocab.md)
+[← Prev](index.md) · [Home](index.md) · [Next →](errors.md)
