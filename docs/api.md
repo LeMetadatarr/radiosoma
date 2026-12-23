@@ -1,122 +1,133 @@
-# radiosoma API
+# Stations and tracks
+<!-- agent-hint
+covers: get_stations, get_recent_tracks, SomaFmStation, StreamVariant, errors and sessions
+source: radiosoma/__init__.py, radiosoma/transport.py
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: mediavocab.md
+-->
 
-`radiosoma` is a thin Python client for the [SomaFM](https://somafm.com) public channels API.
+## Calls
 
-## get_stations()
+| Call | Request | Result |
+| :--- | :--- | :--- |
+| `get_stations(session=None, timeout=None)` | `https://api.somafm.com/channels.xml` | A generator of `SomaFmStation`. The request starts when you read the first item. |
+| `get_recent_tracks(channel_id, session=None, timeout=None)` | `https://somafm.com/songs/<channel_id>.xml` | A list of dicts, the newest first. A feed without songs gives `[]`. |
 
-```python
-from radiosoma import get_stations
-
-for station in get_stations():
-    print(station.title, station.best_stream)
-```
-
-Returns a generator of `SomaFmStation` objects.
-
-## SomaFmStation
-
-### Properties
-
-| Property | Type | Description |
-|---|---|---|
-| `station_id` | `str` | Short identifier (e.g. `"groovesalad"`) |
-| `title` | `str` | Human-readable name |
-| `description` | `str` | Station description |
-| `genre` | `str` | Music genre tag (raw, may use `,` or `\|` separators) |
-| `image` | `str \| None` | URL of the largest available image |
-| `dj` | `str` | DJ name (empty if none) |
-| `listeners` | `int \| None` | Current listener count |
-| `last_playing` | `str` | Last-played track string from `<lastPlaying>` |
-| `updated` | `int \| None` | Server-side update epoch |
-| `streams` | `list[str]` | All available playlist URLs |
-| `stream_variants` | `list[StreamVariant]` | Typed variants with `format`, `bitrate`, `codec`, `container`, `source` |
-| `best_stream` | `str \| None` | Highest-quality playlist URL |
-| `fastest_stream` | `str \| None` | Lowest-latency playlist URL |
-| `m3u_stream` | `str` | Constructed `.m3u` URL |
-| `direct_stream` | `str` | Direct MP3 stream URL (ice2) |
-| `alt_direct_stream` | `str` | Alternate direct MP3 stream (ice4) |
-
-### StreamVariant
-
-| Attribute | Description |
-|---|---|
-| `url` | Playlist URL |
-| `format` | SOMA format tag (`aac`, `aacp`, `mp3`) |
-| `bitrate` | kbps figure parsed from the playlist filename (e.g. `"130"`) |
-| `codec` | Canonical codec hint (`aac`, `he-aac`, `mp3`) |
-| `container` | Canonical container hint (`adts`, `mp3`) |
-| `source` | `"highestpls"`, `"fastpls"`, or `"slowpls"` |
-
-### Stream URL priority
-
-- `best_stream`: tries `highestpls` first, then falls back to `fastpls` or `slowpls`.
-- `fastest_stream`: tries `fastpls` first, then falls back to `highestpls` or `slowpls`.
-- `direct_stream` / `alt_direct_stream`: always available. Both are constructed from `station_id`.
-
-## get_recent_tracks(channel_id)
+Each track dict holds what the feed sends: `title`, `artist`, `album`, `albumart` and `date` (Unix time, as a string). An empty element gives `None`.
 
 ```python
+import requests
 from radiosoma import get_recent_tracks
 
-for song in get_recent_tracks("groovesalad"):
-    print(song["artist"], "-", song["title"])
+XML = """<songs>
+  <song><title>One</title><artist>A</artist><album>X</album><albumart/><date>1700000000</date></song>
+  <song><title>Two</title><artist>B</artist><album>Y</album><albumart/><date>1699999000</date></song>
+</songs>"""
+
+
+class SampleSession(requests.Session):
+    def get(self, url, **kwargs):
+        response = requests.Response()
+        response.status_code, response._content = 200, XML.encode()
+        return response
+
+
+for song in get_recent_tracks("demo", session=SampleSession()):
+    print(song["artist"], "-", song["title"], song["albumart"])
 ```
 
-Returns a list of dicts (most recent first) with keys `title`, `artist`,
-`album`, `albumart`, `date` (unix epoch as string).
+```text
+A - One None
+B - Two None
+```
 
-## mediavocab converters
+## Station fields
 
-`radiosoma.converters` translates radiosoma data into the canonical
-[mediavocab](https://github.com/TigreGotico/mediavocab) types.
+| Property | Value |
+| :--- | :--- |
+| `station_id` | Short id, for example `groovesalad` |
+| `title` | Name. The id when the name is empty. |
+| `description` | Text |
+| `genre` | Text as SomaFM sends it, for example `ambient\|electronic` |
+| `image` | URL of the largest image in the record, or `None` |
+| `dj` | Name, or `""` |
+| `listeners` | `int` or `None` |
+| `last_playing` | Text of the last track, or `""` |
+| `updated` | Unix time as `int`, or `None` |
+| `raw` | The parsed record |
+| `stream_variants` | List of `StreamVariant`: the `highestpls`, then `fastpls`, then `slowpls` entries |
+| `streams` | The URLs of `stream_variants` |
+| `best_stream` | The first URL of `streams`, or `None` |
+| `fastest_stream` | The first `fastpls` URL, else `highestpls`, else `slowpls`, or `None` |
+| `m3u_stream` | `http://somafm.com/m3u/<id>.m3u`, built from the id |
+| `direct_stream`, `alt_direct_stream` | `http://ice2.somafm.com/<id>-128-mp3` and the same on `ice4`, built from the id |
 
-### Modality
+`streams`, `best_stream` and `fastest_stream` are URLs of `.pls` playlists, not of audio. The library does not check the URLs that it builds from the id. `str(station)` gives `fastest_stream`.
+
+A `StreamVariant` has `url`, `format` (`aac`, `aacp` or `mp3`), `bitrate`, `codec`, `container` and `source`. `bitrate` is the number at the end of the file name, as a string, and `128` when the name has none. `codec` is `he-aac` for `aacp`. `container` is `adts` for `aac` and `aacp`.
 
 ```python
-from radiosoma.converters import MODALITY  # {PlaybackType.AUDIO}
+from radiosoma import SomaFmStation
+
+station = SomaFmStation({
+    "id": "demo",
+    "highestpls": {"format": "aac", "text": "https://example.org/demo130.pls"},
+    "slowpls": {"format": "aacp", "text": "https://example.org/demo32.pls"},
+})
+for variant in station.stream_variants:
+    print(variant.source, variant.codec, variant.bitrate)
+print(station.direct_stream)
 ```
 
-### `station_to_release(station) -> Release`
+```text
+highestpls aac 130
+slowpls he-aac 32
+http://ice2.somafm.com/demo-128-mp3
+```
 
-Returns a single `mediavocab.Release` for the highest-quality stream:
+## Errors and timeouts
 
-- `work.media_type == MediaType.RADIO`
-- `work.country == "US"`, `work.language == "en"`
-- `work.runtime is None` (continuous live broadcast)
-- `work.content_genres` resolved against `mediavocab.taxonomy.genre.GENRE_*`
-  (unmapped tokens fall through as raw lower-cased strings)
-- `work.external_ids["soma_fm_channel_id"]` is the SOMA channel id (string)
-- `stream_mode == StreamMode.CONTINUOUS`
-- `codec`, `container`, `bitrate`, `audio_channels="stereo"`, `audio_language="en"`
-- `uri` is the best available stream URL
-- `image` is the largest channel artwork
+An empty result means that the feed has no entry. It is not an error.
 
-### `station_to_releases(station) -> list[Release]`
+| Case | Result |
+| :--- | :--- |
+| HTTP status 400 or higher, such as 404 for an unknown channel | `requests.HTTPError` |
+| A page that is not the feed, also with status 200 | `radiosoma.SomaFmError`, a subclass of `RuntimeError` |
+| Network failure | `requests.ConnectionError` |
+| Time limit | `requests.Timeout` |
 
-One `Release` per stream variant SOMA exposes (typically four:
-high-quality AAC, MP3, low-bitrate HE-AAC, lo-fi HE-AAC). All releases
-share the same underlying `Work` so consumers can deduplicate by
-identity.
+With `RADIOSOMA_TRANSPORT=curl_cffi` and no session of your own, the status, network and time limit errors are classes of `curl_cffi.requests.exceptions`. They are not subclasses of the `requests` classes, so `except requests.HTTPError` does not catch them.
 
-### `song_to_work(song, station) -> Work | None`
+`timeout` is the time limit of the request in seconds. Without it, the library uses the `timeout` attribute of the session, when it has one. A `requests.Session` without its own `request` method gets 30 seconds. A session that has its own `request` method sets its own limit, or has none.
 
-Builds a `MediaType.MUSIC` `Work` from a single recent-tracks dict
-(returns `None` for an entry with no title). The Work's:
+```python
+import requests
+from radiosoma import get_stations
 
-- `title` is the song title.
-- `credits` carries the artist as a `PERFORMER` `Credit` (when present).
-- `extra` holds the ephemeral play state: `played_at` (ISO datetime
-  derived from the unix `date` field, falling back to now), `album`,
-  `albumart`, and the channel's `soma_fm_channel_id`.
 
-A now-playing time is delivery-time state, not catalogue identity, so it
-rides in `extra`. Mediavocab has no schedule or programme vocabulary
-type for it (axiom A3).
+class Down(requests.Session):
+    def get(self, url, **kwargs):
+        response = requests.Response()
+        response.status_code = 503
+        return response
 
-### `recent_tracks_to_works(songs, station) -> list[Work]`
 
-Maps the recent-tracks feed to a list of `MUSIC` Works, most-recent
-first; entries with empty titles are filtered out.
+try:
+    list(get_stations(session=Down()))
+except requests.HTTPError as error:
+    print(error.response.status_code)
+```
+
+```text
+503
+```
+
+## Sessions and proxies
+
+Each call makes a new `requests.Session` when you give none. A session that you give is used for the call, and each station keeps it in `station.session`. Set headers and proxies on it. A `requests.Session` also honours `HTTP_PROXY` and `HTTPS_PROXY`.
+
+The extra `stealth` installs `curl_cffi`. With the variable `RADIOSOMA_TRANSPORT=curl_cffi`, a call without a session uses a `curl_cffi` session that imitates Chrome. SomaFM does not require it for these two calls.
 
 ---
-[Home](../README.md)
+[← Prev](index.md) · [Home](index.md) · [Next →](mediavocab.md)

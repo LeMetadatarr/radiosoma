@@ -1,152 +1,75 @@
 # radiosoma
+<!-- agent-hint
+covers: what radiosoma is, how to install it and one first run
+source: radiosoma/__init__.py, pyproject.toml
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: docs/index.md
+-->
 
-Python client for the [SomaFM](https://somafm.com) public channels API,
-modelled with [mediavocab](https://github.com/TigreGotico/mediavocab) as the
-canonical media vocabulary.
+radiosoma is a Python client for the public channel list and the recent-track feeds of [SomaFM](https://somafm.com). It gives each channel with its stream playlist URLs, and converts channels and tracks to [mediavocab](https://github.com/TigreGotico/mediavocab) objects. It needs no API key.
+
+It does not play or record audio, and it does not read `.pls` playlists.
+
+You are responsible for the terms of [SomaFM](https://somafm.com).
 
 ## Install
 
+You need Python 3.11 or later. Give `--prerelease=allow`, because a plain install picks an old release.
+
 ```bash
-pip install radiosoma
+uv venv
+source .venv/bin/activate
+uv pip install --prerelease=allow "radiosoma>=0.0.5a1"
 ```
 
-## Modelling
+To install from a clone instead:
 
-SOMA FM channels follow mediavocab axiom 8:
-
-* Each channel is a `Work` with `MediaType.RADIO` (live-linear broadcast).
-* Each distinct stream encoding (130 kbps AAC, 256 kbps MP3, 64 kbps
-  HE-AAC, 32 kbps HE-AAC) is a separate `Release` of the same `Work`,
-  with `StreamMode.CONTINUOUS`.
-* The provider is audio-only (`PlaybackType.AUDIO`).
-* Each recently-played song from the recent-tracks feed surfaces as a
-  `MediaType.MUSIC` `Work`; the play time is ephemeral runtime state in
-  `extra["played_at"]`, not catalogue identity (axiom A3).
-
-## Quick start
-
-```python
-from radiosoma import get_stations
-
-for station in get_stations():
-    print(station.title, station.best_stream)
-    for variant in station.stream_variants:
-        print(" ", variant.format, variant.bitrate, variant.url)
+```bash
+git clone https://github.com/LeMetadatarr/radiosoma
+cd radiosoma
+uv venv
+source .venv/bin/activate
+uv pip install --prerelease=allow .
 ```
 
-## Convert to mediavocab
+## Quickstart
 
-### One Release per stream variant
-
-```python
-from radiosoma import get_stations
-from radiosoma.converters import station_to_releases
-
-jazz = next(s for s in get_stations() if s.station_id == "groovesalad")
-
-for release in station_to_releases(jazz):
-    print(release.codec, release.bitrate, release.uri)
-    # e.g.  aac    130  https://somafm.com/groovesalad130.pls
-    #       mp3    256  https://somafm.com/groovesalad256.pls
-    #       he-aac  64  https://somafm.com/groovesalad64.pls
-    #       he-aac  32  https://somafm.com/groovesalad32.pls
-```
-
-All releases share the same underlying `Work` so consumers can
-deduplicate by identity. The `Work` carries `broadcaster_country="US"`
-(the RADIO country slot; read it via `work.country`), `language="en"`,
-`media_type=RADIO`, and `content_genres` resolved against
-`mediavocab.taxonomy.genre.GENRE_*` constants where possible.
-
-### Highest-quality release only
-
-```python
-from radiosoma.converters import station_to_release
-
-release = station_to_release(jazz)
-print(release.work.title)             # "Groove Salad"
-print(release.codec, release.bitrate) # "aac" "130"
-print(release.audio_channels)         # "stereo"
-print(release.work.content_genres)    # [GENRE_AMBIENT]
-```
-
-## Now-playing / recent tracks
-
-```python
-from radiosoma import get_recent_tracks, get_stations
-from radiosoma.converters import recent_tracks_to_works
-
-jazz = next(s for s in get_stations() if s.station_id == "groovesalad")
-songs = get_recent_tracks("groovesalad")
-
-for work in recent_tracks_to_works(songs, jazz)[:3]:
-    artist = work.credits[0].entity.name if work.credits else ""
-    print(work.extra["played_at"], f"{artist} — {work.title}")
-    print(work.extra.get("album", ""))
-```
-
-## Provider modality axis
-
-```python
-from radiosoma.converters import MODALITY
-from mediavocab import PlaybackType
-
-assert MODALITY == {PlaybackType.AUDIO}
-```
-
-## HTTP transport
-
-`radiosoma` uses `requests` by default, but the HTTP session is
-pluggable for consistency with sibling API clients in the family.
-
-You can inject your own session:
+This example answers itself with one made-up channel, so it needs no network. Remove `session=SampleSession()` to read the live list.
 
 ```python
 import requests
-from radiosoma import get_stations, get_recent_tracks
+from radiosoma import get_stations
 
-sess = requests.Session()
-sess.headers.update({"User-Agent": "my-app/1.0"})
+XML = """<channels><channel id="demo">
+  <title>Demo Channel</title>
+  <highestpls format="aac">https://example.org/demo130.pls</highestpls>
+</channel></channels>"""
 
-for station in get_stations(session=sess):
-    ...
 
-tracks = get_recent_tracks("groovesalad", session=sess)
+class SampleSession(requests.Session):
+    def get(self, url, **kwargs):
+        response = requests.Response()
+        response.status_code, response._content = 200, XML.encode()
+        return response
+
+
+for station in get_stations(session=SampleSession()):
+    print(station.title, station.best_stream)
 ```
 
-`SomaFmStation(raw, session=...)` likewise accepts an injected session.
-
-To opt in to a `curl_cffi` browser-impersonating session, install the
-optional extra and set the env var:
-
-```bash
-pip install radiosoma[stealth]
-export RADIOSOMA_TRANSPORT=curl_cffi
+```text
+Demo Channel https://example.org/demo130.pls
 ```
 
-SomaFM is an open API and does not need stealth transport. This option
-exists only for parity across the api_clients family.
+## Documentation
 
-## Docs
-
-- [API reference](docs/api.md)
-
-## Examples
-
-- [`examples/list_stations.py`](examples/list_stations.py): list every
-  SOMA channel with all stream variants.
-- [`examples/find_station.py`](examples/find_station.py): search by
-  title, genre, or description.
-- [`examples/mediavocab_jazz.py`](examples/mediavocab_jazz.py): mediavocab
-  demo with multiple `Release`s per channel and recent tracks as `MUSIC`
-  Works.
-
-## Related projects
-
-- [mediavocab](https://github.com/TigreGotico/mediavocab): the media
-  vocabulary that defines `Work`, `Release`, and the other types this
-  library converts SOMA FM data into.
+| Page | What you get there |
+| :--- | :--- |
+| [Documentation index](docs/index.md) | The reading order |
+| [Stations and tracks](docs/api.md) | Calls, fields, errors, timeouts and sessions |
+| [mediavocab objects](docs/mediavocab.md) | The converters |
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0
