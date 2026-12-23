@@ -24,6 +24,8 @@ A missing channel list (404) is a failure, so `get_stations` raises `Unavailable
 
 A malformed URL or header raises the error of the transport, such as `requests.exceptions.InvalidURL`, and not an error of this package.
 
+A call waits up to 60 seconds after a 429 with a `Retry-After`, and asks again, three attempts in total. A 429 that a hook of the session raises is not sent again.
+
 ## By version
 
 | Case | 0.0.4a1 and earlier | 0.0.5a1 and 0.0.5a2 | 0.0.5a3 and later |

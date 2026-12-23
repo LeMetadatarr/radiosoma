@@ -48,10 +48,11 @@ TIMEOUT = 30.0
 
 def _retry_after(response) -> Optional[float]:
     """The ``Retry-After`` of *response* in seconds, given as such or as a date."""
-    value = (response.headers or {}).get("Retry-After")
+    value = (getattr(response, "headers", None) or {}).get("Retry-After")
     if value is None:
         return None
-    if value.strip().isdecimal():
+    value = str(value).strip()  # a reply of the caller can hold a number
+    if value.isdecimal():
         return float(value)
     try:
         return max(parsedate_to_datetime(value).timestamp() - time.time(), 0.0)
@@ -83,7 +84,7 @@ def _feed(session, url: str, root: str, item: str, timeout: Optional[float]) -> 
             resp.raise_for_status()
             break
         except OSError as exc:
-            status = resp.status_code
+            status = getattr(resp, "status_code", None)
             wait = _retry_after(resp) if status in (429, 503) else None
             if status != 429 or wait is None or wait > MAX_RETRY_WAIT or attempt == _ATTEMPTS:
                 # only a track feed names one channel: a missing channel list is a failure

@@ -350,3 +350,30 @@ def test_a_reply_without_headers(call):
     response.status_code, response.headers = 429, None
     error = raised(call, Session(response))
     assert isinstance(error, Unavailable) and error.status == 429
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_reply_without_headers_and_status_code(call):
+    class Bare:
+        def raise_for_status(self):
+            raise requests.HTTPError("refused", response=self)
+
+    error = raised(call, Session(Bare()))
+    assert isinstance(error, Unavailable) and error.status is None
+
+
+def test_a_retry_after_that_is_a_number():
+    class Waits(requests.Response):
+        def raise_for_status(self):
+            raise requests.HTTPError("slow down", response=self)
+
+    held = Waits()
+    held.status_code, held.headers = 429, {"Retry-After": 99}
+    assert raised("tracks", Session(held)).retry_after == 99.0
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_errno_passes_through_copies(call):
+    error = raised(call, Session(ConnectionResetError(104, "reset")))
+    for other in (pickle.loads(pickle.dumps(error)), copy.copy(error), copy.deepcopy(error)):
+        assert (other.errno, other.strerror, str(other)) == (104, "reset", str(error))
