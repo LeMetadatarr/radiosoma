@@ -33,6 +33,7 @@ def _fake_session(text):
     resp = MagicMock()
     resp.text = text
     sess.get.return_value = resp
+    sess.timeout = None  # a MagicMock would give a mock here
     return sess
 
 
