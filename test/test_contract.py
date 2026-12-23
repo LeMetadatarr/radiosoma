@@ -1,0 +1,208 @@
+"""The error classes of the client contract. No network."""
+import gzip
+import logging
+import pickle
+import random
+from pathlib import Path
+
+import pytest
+import requests
+import yaml
+
+from radiosoma import (AccessDenied, NotFound, SomaFmError, Unavailable, UnreadableReply, converters,
+                       get_recent_tracks, get_stations)
+
+CALLS = {"stations": lambda s: list(get_stations(session=s)),
+         "tracks": lambda s: get_recent_tracks("x", session=s)}
+FEED = {"stations": '<channels><channel id="a"><title>A</title></channel></channels>',
+        "tracks": "<songs><song><title>One</title></song></songs>"}
+
+
+class Session(requests.Session):
+    """Gives one answer after the other; the last one stays."""
+
+    def __init__(self, *answers):
+        super().__init__()
+        self.answers, self.sent = list(answers), 0
+
+    def get(self, url, **kwargs):
+        self.sent += 1
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+
+def reply(status=200, body="", headers=None):
+    response = requests.Response()
+    response.status_code, response.encoding = status, "utf-8"
+    response._content = body.encode() if isinstance(body, str) else body
+    response.headers.update(headers or {})
+    return response
+
+
+@pytest.fixture(autouse=True)
+def waits(monkeypatch):
+    slept = []
+    monkeypatch.setattr("time.sleep", slept.append)
+    return slept
+
+
+def raised(call, session):
+    with pytest.raises(SomaFmError) as caught:
+        CALLS[call](session)
+    return caught.value
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("status, kind", [(500, Unavailable), (503, Unavailable), (429, Unavailable),
+                                          (400, Unavailable), (401, AccessDenied), (403, AccessDenied)])
+def test_an_http_error(call, status, kind):
+    answer = reply(status)
+    error = raised(call, Session(answer))
+    assert isinstance(error, kind) and isinstance(error, requests.HTTPError)
+    assert (error.status, error.retry_after, error.response) == (status, None, answer)
+
+
+def test_an_unknown_channel_is_not_found():
+    error = raised("tracks", Session(reply(404)))
+    assert isinstance(error, NotFound) and isinstance(error, requests.HTTPError)
+    assert "/songs/x.xml" in str(error)
+
+
+def test_a_missing_channel_list_is_not_a_miss():
+    error = raised("stations", Session(reply(404)))
+    assert isinstance(error, Unavailable) and error.status == 404
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_block_page_is_unavailable(call):
+    error = raised(call, Session(reply(403, "<html/>", {"Content-Type": "text/html"})))
+    assert isinstance(error, Unavailable) and not isinstance(error, AccessDenied)
+
+
+class CurlError(Exception):
+    def __init__(self, msg, code=0, *args):
+        super().__init__(msg, *args)
+        self.code = code
+
+
+class CurlTimeout(CurlError, OSError):  # the layout of the curl_cffi errors
+    def __init__(self, msg, code=0, response=None):
+        super().__init__(msg, code)
+        self.response = response
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("cause", [requests.ConnectionError, requests.ConnectTimeout, requests.ReadTimeout,
+                                   requests.exceptions.ProxyError, TimeoutError, CurlTimeout])
+def test_a_network_error_is_still_that_error(call, cause):
+    first = cause("down")
+    error = raised(call, Session(first))
+    assert isinstance(error, Unavailable) and isinstance(error, cause)
+    assert error.__cause__ is first and error.status is None
+    if cause is not CurlTimeout:
+        copy = pickle.loads(pickle.dumps(error))
+        assert type(copy) is type(error) and str(copy) == str(error)
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("body", ["<html><body>down</body></html>", "<not xml", "", '<songs id="x">down</songs>'])
+def test_another_page_is_unreadable(call, body):
+    error = raised(call, Session(reply(200, body)))
+    assert isinstance(error, UnreadableReply) and isinstance(error, RuntimeError)
+    if body in ("<not xml", ""):
+        assert error.__cause__ is not None
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("seconds", ["0", "2", "60"])
+def test_a_429_with_a_short_wait_is_asked_again(call, seconds, waits):
+    session = Session(reply(429, headers={"Retry-After": seconds}), reply(200, FEED[call]))
+    assert len(CALLS[call](session)) == 1
+    assert session.sent == 2 and waits == [float(seconds)]
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_429_with_a_long_wait_raises_at_once(call, waits):
+    error = raised(call, Session(reply(429, headers={"Retry-After": "61"})))
+    assert (error.status, error.retry_after, waits) == (429, 61.0, [])
+
+
+@pytest.mark.parametrize("call", CALLS)
+def test_a_429_that_stays_raises(call, waits):
+    session = Session(reply(429, headers={"Retry-After": "1"}))
+    assert raised(call, session).status == 429
+    assert session.sent == 3 and waits == [1.0, 1.0]
+
+
+@pytest.mark.parametrize("call, body", [
+    ("stations", '<channels><channel/><channel id="a"/><channel>text</channel></channels>'),
+    ("tracks", "<songs><song/><song><title>One</title></song></songs>")])
+def test_a_bad_item_is_skipped_with_a_warning(call, body, caplog):
+    assert len(CALLS[call](Session(reply(200, body)))) == 1
+    assert [r.levelno for r in caplog.records].count(logging.WARNING) >= 1
+
+
+@pytest.mark.parametrize("call, body", [("stations", "<channels><channel/></channels>"),
+                                        ("tracks", "<songs><song>x</song></songs>")])
+def test_a_feed_of_bad_items_only_is_unreadable(call, body):
+    assert isinstance(raised(call, Session(reply(200, body))), UnreadableReply)
+
+
+def _recorded():
+    found = set()
+    for path in Path(__file__).parent.glob("cassettes/*/*.yaml"):
+        for one in yaml.safe_load(path.read_text())["interactions"]:
+            body = one["response"]["body"]["string"]
+            body = body if isinstance(body, bytes) else body.encode()
+            if body[:2] == b"\x1f\x8b":
+                body = gzip.decompress(body)
+            for kind, root in (("stations", b"<channels"), ("tracks", b"<songs")):
+                if root in body[:200]:
+                    found.add((kind, body))
+    return sorted(found)
+
+
+def _mutate(body, rng):
+    for _ in range(rng.randint(1, 4)):
+        start = rng.randrange(len(body) + 1)
+        end = start + rng.randint(1, 200)
+        body = rng.choice([
+            body[:start],
+            body[:start] + body[end:],
+            body[:start] + body[start:end] * 2 + body[end:],
+            body[:start] + rng.choice([b"<a/>", b"<title><x/></title>", b"<title/>", b"<genre><x/></genre>",
+                                       b"</channel><channel>", b"</song><song>", b"&", b"<", b"\xff",
+                                       b'<dj a="1">b</dj>', b"<date>x</date>"]) + body[start:],
+        ])
+    return body
+
+
+def _use(station):
+    """Read each public property and build the records of a station."""
+    for name in dir(station):
+        if not name.startswith("_"):
+            getattr(station, name)
+    str(station), repr(station)
+    converters.station_to_releases(station)
+
+
+def test_damaged_replies_give_a_result_or_an_error_of_the_package():
+    recorded = _recorded()
+    assert {kind for kind, _ in recorded} == {"stations", "tracks"}
+    rng = random.Random(20261223)
+    for number in range(600):
+        kind, body = recorded[number % len(recorded)]
+        damaged = _mutate(body, rng)
+        try:
+            found = CALLS[kind](Session(reply(200, damaged)))
+            for item in found:
+                if kind == "stations":
+                    _use(item)
+                else:
+                    converters.track_to_work(item)
+        except SomaFmError:
+            pass
+        except Exception as exc:
+            raise AssertionError(f"reply {number} ({kind}): {exc!r}: {damaged[:300]!r}") from exc
