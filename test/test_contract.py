@@ -124,8 +124,8 @@ def test_a_malformed_request_is_not_unavailable(cause):
 
 
 @pytest.mark.parametrize("status, value, seconds", [
-    (408, None, None), (503, "120", 120.0), (503, "nan", None), (503, "soon", None),
-    (503, "Wed, 21 Oct 2015 07:28:00 GMT", 0.0), (429, "inf", float("inf"))])
+    (408, None, None), (503, "120", 120.0), (503, "nan", None), (503, "soon", None), (503, "1.5", None), (503, "1e3", None),
+    (503, "Wed, 21 Oct 2015 07:28:00 GMT", 0.0), (429, "inf", None)])
 def test_the_attributes_of_a_refusal(status, value, seconds):
     error = raised("tracks", Session(reply(status, headers={"Retry-After": value} if value else {})))
     assert isinstance(error, Unavailable) and (error.status, error.retry_after) == (status, seconds)
@@ -291,3 +291,20 @@ def test_the_star_import():
     names = {}
     exec("from radiosoma import *", names)
     assert {"default_session", "TIMEOUT", "get_stations", "SomaFmError"} <= set(names)
+
+
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("status", [0, 200])
+def test_a_transport_error_with_a_reply_below_400_has_no_status(call, status):
+    reply_of_curl = requests.Response()
+    reply_of_curl.status_code = status
+
+    class Refused(requests.Response):
+        def raise_for_status(self):
+            raise CurlHTTPError("cut", 18, reply_of_curl)
+
+    response = Refused()
+    response.status_code = status
+    for answer in (CurlHTTPError("cut", 18, reply_of_curl), response):
+        error = raised(call, Session(answer))
+        assert isinstance(error, Unavailable) and error.status is None and "HTTP" not in str(error)
