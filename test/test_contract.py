@@ -1,4 +1,5 @@
 """The error classes of the client contract. No network."""
+import copy
 import gzip
 import logging
 import pickle
@@ -95,15 +96,49 @@ class CurlTimeout(CurlError, OSError):  # the layout of the curl_cffi errors
 
 @pytest.mark.parametrize("call", CALLS)
 @pytest.mark.parametrize("cause", [requests.ConnectionError, requests.ConnectTimeout, requests.ReadTimeout,
-                                   requests.exceptions.ProxyError, TimeoutError, CurlTimeout])
+                                   requests.exceptions.ProxyError, TimeoutError, CurlTimeout,
+                                   requests.exceptions.ChunkedEncodingError, requests.exceptions.SSLError,
+                                   requests.exceptions.ContentDecodingError, requests.TooManyRedirects])
 def test_a_network_error_is_still_that_error(call, cause):
     first = cause("down")
     error = raised(call, Session(first))
     assert isinstance(error, Unavailable) and isinstance(error, cause)
     assert error.__cause__ is first and error.status is None
     if cause is not CurlTimeout:
-        copy = pickle.loads(pickle.dumps(error))
-        assert type(copy) is type(error) and str(copy) == str(error)
+        _copies(error)
+
+
+def _copies(error):
+    assert str(error) == error.args[0]
+    for other in (pickle.loads(pickle.dumps(error)), copy.copy(error), copy.deepcopy(error)):
+        assert type(other) is type(error) and str(other) == str(error) and other.status == error.status
+
+
+@pytest.mark.parametrize("cause", [requests.exceptions.InvalidURL, requests.exceptions.InvalidHeader])
+def test_a_malformed_request_is_not_unavailable(cause):
+    first = cause("bad")
+    with pytest.raises(cause) as caught:
+        get_recent_tracks("x", session=Session(first))
+    assert caught.value is first
+
+
+@pytest.mark.parametrize("status, value, seconds", [
+    (408, None, None), (503, "120", 120.0), (503, "nan", None), (503, "soon", None),
+    (503, "Wed, 21 Oct 2015 07:28:00 GMT", 0.0), (429, "inf", float("inf"))])
+def test_the_attributes_of_a_refusal(status, value, seconds):
+    error = raised("tracks", Session(reply(status, headers={"Retry-After": value} if value else {})))
+    assert isinstance(error, Unavailable) and (error.status, error.retry_after) == (status, seconds)
+    assert isinstance(error.__cause__, requests.HTTPError)
+    _copies(error)
+
+
+def test_not_found_and_unreadable_have_the_attributes():
+    missing = raised("tracks", Session(reply(404)))
+    assert (missing.status, missing.retry_after) == (404, None)
+    other = raised("tracks", Session(reply(200, "<a/>")))
+    assert (other.status, other.retry_after, other.response.status_code) == (200, None, 200)
+    _copies(missing)
+    _copies(other)
 
 
 @pytest.mark.parametrize("call", CALLS)

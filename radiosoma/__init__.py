@@ -52,11 +52,12 @@ def _retry_after(response) -> Optional[float]:
     if value is None:
         return None
     try:
-        return max(float(value), 0.0)
+        seconds = float(value)
+        return None if seconds != seconds else max(seconds, 0.0)  # "nan"
     except ValueError:
         try:
             return max(parsedate_to_datetime(value).timestamp() - time.time(), 0.0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
 
 
@@ -74,6 +75,8 @@ def _feed(session, url: str, root: str, item: str, timeout: Optional[float]) -> 
         try:
             resp = session.get(url) if timeout is None else session.get(url, timeout=timeout)
         except OSError as exc:  # the errors of requests and of curl_cffi
+            if isinstance(exc, ValueError):  # a malformed URL or header
+                raise
             raise request_failed(url, exc) from exc
         try:
             resp.raise_for_status()
@@ -89,19 +92,19 @@ def _feed(session, url: str, root: str, item: str, timeout: Optional[float]) -> 
     try:
         page = ET.XML(resp.text.replace('xmlns="http://www.w3.org/1999/xhtml"', ""))
     except (ET.ParseError, ValueError, LookupError) as exc:
-        raise UnreadableReply(message) from exc
+        raise UnreadableReply(message, response=resp) from exc
     # an empty feed can have attributes on its root; other elements or text in
     # place of the entries make it another page
     if page.tag != root or (page.find(item) is None and (len(page) or (page.text or "").strip())):
-        raise UnreadableReply(message)
+        raise UnreadableReply(message, response=resp)
     try:
         entries = [_etree2dict(element)[item] for element in page.findall(item)]
     except RecursionError as exc:
-        raise UnreadableReply(message) from exc
+        raise UnreadableReply(message, response=resp) from exc
     records = [entry for entry in entries if isinstance(entry, dict)]
     if len(records) < len(entries):
         if not records:
-            raise UnreadableReply(f"{url}: no {item} of the feed is a record")
+            raise UnreadableReply(f"{url}: no {item} of the feed is a record", response=resp)
         LOG.warning("%s: skipped %d %s entries that are no records",
                     url, len(entries) - len(records), item)
     return records

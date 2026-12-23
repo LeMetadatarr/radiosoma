@@ -17,10 +17,12 @@ class SomaFmError(RuntimeError):
 class NotFound(SomaFmError, requests.HTTPError):
     """SomaFM answered that the item does not exist."""
 
-    def __init__(self, message: str, *, response=None, request=None):
+    status, retry_after = 404, None
+
+    def __init__(self, message: str, *, response=None):
         # before Python 3.14 RuntimeError.__init__ takes no keyword
         Exception.__init__(self, message)
-        self.response, self.request = response, request
+        self.response, self.request = response, getattr(response, "request", None)
 
 
 class Unavailable(SomaFmError, requests.RequestException):
@@ -31,7 +33,8 @@ class Unavailable(SomaFmError, requests.RequestException):
         # no super(): the classes mixed in by also() take other arguments
         Exception.__init__(self, message)
         self.status, self.retry_after = status, retry_after
-        self.response, self.request = response, request
+        self.response = response
+        self.request = getattr(response, "request", None) if request is None else request
 
 
 class AccessDenied(Unavailable):
@@ -40,6 +43,18 @@ class AccessDenied(Unavailable):
 
 class UnreadableReply(SomaFmError):
     """The page is not the feed that the call expects."""
+
+    status, retry_after = None, None
+
+    def __init__(self, message: str, *, response=None):
+        Exception.__init__(self, message)
+        self.response, self.request = response, getattr(response, "request", None)
+        # a session of the caller can give a reply without a status
+        self.status = getattr(response, "status_code", None)
+
+    def __str__(self) -> str:
+        # not the quoted text of a KeyError that is mixed in
+        return self.args[0]
 
 
 def _restore(kind: type, error: type, args: tuple) -> BaseException:
@@ -59,7 +74,8 @@ def also(kind: type, error: type) -> type:
 def request_failed(url: str, exc: OSError) -> Unavailable:
     """The error for a request that got no reply."""
     error = also(Unavailable, type(exc))(f"{url}: {type(exc).__name__}",
-                                         request=getattr(exc, "request", None))
+                                         request=getattr(exc, "request", None),
+                                        response=getattr(exc, "response", None))
     if hasattr(exc, "code"):  # curl_cffi
         error.code = exc.code
     return error

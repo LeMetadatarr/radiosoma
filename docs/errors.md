@@ -13,14 +13,16 @@ An empty result means that SomaFM answered and the feed has no entry. A failure 
 
 | Class | When | Attributes | Also caught as |
 | :--- | :--- | :--- | :--- |
-| `NotFound` | 404 for a track feed: the channel does not exist | `response` | `requests.HTTPError` |
+| `NotFound` | 404 for a track feed: the channel does not exist | `status`, `retry_after`, `response` | `requests.HTTPError` |
 | `Unavailable` | Time limit, connection, 429, 5xx, a block page, any other error status | `status`, `retry_after`, `response` | The class of the transport |
 | `AccessDenied` | 401 or 403 that is not a web page. Subclass of `Unavailable` | As `Unavailable` | `requests.HTTPError` |
-| `UnreadableReply` | A page that is not the feed, or a feed without one readable entry | | `RuntimeError` |
+| `UnreadableReply` | A page that is not the feed, or a feed without one readable entry | `status`, `response` | `RuntimeError` |
 
 "The class of the transport" is the error that `requests` or `curl_cffi` raised, such as `requests.Timeout` or `requests.HTTPError`. It is also the `__cause__` of the error. `status` is `None` when there is no reply. With `curl_cffi`, `Unavailable` is also a `requests.RequestException`, and `except requests.HTTPError` does not catch its errors.
 
 A missing channel list (404) is a failure, so `get_stations` raises `Unavailable` for it.
+
+A malformed URL or header raises the error of the transport, such as `requests.exceptions.InvalidURL`, and not an error of this package.
 
 ## By version
 
