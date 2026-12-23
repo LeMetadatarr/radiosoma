@@ -9,8 +9,8 @@ import pytest
 import requests
 import yaml
 
-from radiosoma import (AccessDenied, NotFound, SomaFmError, Unavailable, UnreadableReply, converters,
-                       get_recent_tracks, get_stations)
+from radiosoma import (AccessDenied, NotFound, SomaFmError, SomaFmStation, Unavailable, UnreadableReply,
+                       converters, get_recent_tracks, get_stations)
 
 CALLS = {"stations": lambda s: list(get_stations(session=s)),
          "tracks": lambda s: get_recent_tracks("x", session=s)}
@@ -197,11 +197,11 @@ def test_damaged_replies_give_a_result_or_an_error_of_the_package():
         damaged = _mutate(body, rng)
         try:
             found = CALLS[kind](Session(reply(200, damaged)))
-            for item in found:
-                if kind == "stations":
+            if kind == "stations":
+                for item in found:
                     _use(item)
-                else:
-                    converters.track_to_work(item)
+            else:
+                converters.recent_tracks_to_works(found, SomaFmStation({"id": "x"}))
         except SomaFmError:
             pass
         except Exception as exc:
