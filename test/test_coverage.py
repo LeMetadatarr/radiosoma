@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from radiosoma import (
     SomaFmStation,
     StreamVariant,
     _parse_bitrate_from_url,
+    SomaFmError,
     _xml2dict,
     get_recent_tracks,
     get_stations,
@@ -234,6 +237,9 @@ class _FakeResp:
     def __init__(self, text):
         self.text = text
 
+    def raise_for_status(self):
+        pass
+
 
 def test_get_stations_handles_single_channel_dict():
     """When channels.xml has a single <channel> entry the parser yields
@@ -261,9 +267,10 @@ def test_get_stations_handles_multiple_channels():
     assert {s.station_id for s in stations} == {"a", "b"}
 
 
-def test_get_stations_malformed_xml_yields_empty():
+def test_get_stations_malformed_xml_raises():
     with patch("radiosoma.default_session", return_value=MagicMock(get=MagicMock(return_value=_FakeResp("<not valid")))):
-        assert list(get_stations()) == []
+        with pytest.raises(SomaFmError):
+            list(get_stations())
 
 
 def test_get_recent_tracks_handles_single_song_dict():
