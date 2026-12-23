@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.5a2](https://github.com/LeMetadatarr/radiosoma/tree/0.0.5a2) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/radiosoma/compare/0.0.5a1...0.0.5a2)
+
+**Merged pull requests:**
+
+- docs: README, docs index, navigation and agent hints [\#29](https://github.com/LeMetadatarr/radiosoma/pull/29) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.0.5a1](https://github.com/LeMetadatarr/radiosoma/tree/0.0.5a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/radiosoma/compare/0.0.4a1...0.0.5a1)
@@ -95,14 +103,6 @@
 **Merged pull requests:**
 
 - fix: add smoke tests so build-tests CI passes [\#3](https://github.com/LeMetadatarr/radiosoma/pull/3) ([JarbasAl](https://github.com/JarbasAl))
-
-## [0.0.1](https://github.com/LeMetadatarr/radiosoma/tree/0.0.1) (2026-04-27)
-
-[Full Changelog](https://github.com/LeMetadatarr/radiosoma/compare/7d6bb62728cc4595826aa89044d0a27390ce280d...0.0.1)
-
-**Merged pull requests:**
-
-- modernize: pyproject.toml, drop ovos-utils, bug fixes, docs, CI [\#1](https://github.com/LeMetadatarr/radiosoma/pull/1) ([JarbasAl](https://github.com/JarbasAl))
 
 
 
