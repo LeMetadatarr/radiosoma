@@ -231,3 +231,16 @@ def test_recent_tracks_to_works_filters_empty():
     assert len(works) == 2
     assert works[0].title == "A"
     assert works[1].title == "B"
+
+
+def test_the_station_work_has_the_country_of_the_broadcaster():
+    from mediavocab import Work
+    from mediavocab.text.compare import work_hash
+
+    work = station_to_release(_station()).work
+    slots = {"production_country", "publication_country", "broadcaster_country"}
+    expected = Work(**work.model_dump(exclude=slots), broadcaster_country="US")
+
+    assert work == expected
+    assert work.model_dump() == expected.model_dump()
+    assert work_hash(work) == work_hash(expected)
