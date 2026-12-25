@@ -148,7 +148,7 @@ def _station_work(station: SomaFmStation) -> Work:
     return Work(
         title=station.title or "",
         media_type=MediaType.RADIO,
-        broadcaster_country="US",   # RADIO country slot (COUNTRY_SLOT_FOR)
+        country="US",
         language="en",
         # ``runtime`` is intentionally omitted (None): a continuous live
         # broadcast has no finite duration.
