@@ -8,11 +8,15 @@ dynamic = ["version"]
 description = "SomaFM Python API"
 license = { text = "Apache-2.0" }
 authors = [{ name = "JarbasAi" }]
-requires-python = ">=3.8"
-dependencies = ["requests"]
+requires-python = ">=3.11"
+dependencies = ["requests", "mediavocab>=3.4.0a1"]
+
+[project.optional-dependencies]
+test = ["pytest", "vcrpy", "pytest-vcr"]
+stealth = ["curl-cffi"]
 
 [project.urls]
-Homepage = "https://github.com/OpenJarbas/radiosoma"
+Homepage = "https://github.com/LeMetadatarr/radiosoma"
 
 [tool.setuptools.dynamic]
 version = { attr = "radiosoma.version.__version__" }
